@@ -1,1 +1,46 @@
-PLACEHOLDER_ADR
+# ADR-002: Hybrid Memory Retrieval Strategy for Twin Engine
+
+## Status
+
+Accepted (with ongoing observability enhancements)
+
+## Context
+
+SELPH's digital twin must retrieve relevant short-term conversation history to draft replies in the user's voice without inventing facts or repeating irrelevant context. Pure recency is simple but misses semantically related older messages; pure semantic search requires embeddings and higher latency. A hybrid approach balances both while remaining deterministic and testable.
+
+## Decision
+
+Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
+
+- Fetch a recency-ordered pool of recent messages (same sender, optional cross-channel).
+- Score each message with a weighted combination of time-decay (or rank-based) recency and token-overlap Jaccard similarity to the incoming message.
+- Apply a minimum score threshold, then a greedy diversity filter to avoid near-duplicate context.
+- Fall back to pure recent history when the pool is small or no messages qualify.
+- Emit structured log metrics (`metric=hybrid_history_selection` and related events) for observability of pool size, scores, filtering, diversity impact, and recency.
+
+## Consequences
+
+- Drafts have higher contextual relevance with bounded latency (no embedding model required for the baseline path).
+- Operators can monitor retrieval quality via structured logs (avg_score, score range, avg_age_days, diversity_skipped_count, filtered_count).
+- Settings control pool size, top-k, min_score, diversity threshold, recency weights, and cross-channel behavior.
+- Tests cover scoring, filtering, diversity, and each metric field.
+
+## Observability Evolution
+
+- 2026-11-26: Added `hybrid_history_min_score_filtered` metric and `filtered_count` in selection.
+- 2026-11-27: Added `avg_age_days` to selection metric for recency observability.
+- 2026-11-28: Added `diversity_skipped_count` to selection metric.
+- 2026-11-29: Added `min_selected_score` and `max_selected_score` to selection metric for score distribution observability.
+- 2026-11-30: Completed implementation of min/max selected scores in the log message and extra payload; full ADR documentation.
+
+## Follow-ups
+
+- Optional embedding-based similarity when an embedding model is configured.
+- Persist selection metrics to Prometheus or a dedicated observability store.
+- Tune default weights and thresholds from production approval data.
+
+## References
+
+- `src/backend/app/services/twin_engine.py` (`_load_hybrid_history`, `_score_history_message`)
+- `src/backend/tests/test_hybrid_history_*.py`
+- Settings: `hybrid_history_*` in config
