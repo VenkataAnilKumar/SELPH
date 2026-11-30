@@ -1,1 +1,0 @@
-See full content in previous preparation -- using the updated version from /tmp/adr_updated.md which includes the 2026-11-29 entries for score range.
