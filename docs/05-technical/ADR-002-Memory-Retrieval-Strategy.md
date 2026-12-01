@@ -44,3 +44,7 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - `src/backend/app/services/twin_engine.py` (`_load_hybrid_history`, `_score_history_message`)
 - `src/backend/tests/test_hybrid_history_*.py`
 - Settings: `hybrid_history_*` in config
+
+## 2026-12-01 Restoration
+
+Restored full `twin_engine.py` implementation after placeholder content. Hybrid retrieval, all structured metrics (including selected_count), relative-time prompts, and diversity/min-score logic are now live and match the unit tests.
