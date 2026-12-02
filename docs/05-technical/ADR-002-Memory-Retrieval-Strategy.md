@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (with ongoing observability enhancements)
+Accepted (with ongoing observability and prompt enhancements)
 
 ## Context
 
@@ -17,13 +17,15 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - Apply a minimum score threshold, then a greedy diversity filter to avoid near-duplicate context.
 - Fall back to pure recent history when the pool is small or no messages qualify.
 - Emit structured log metrics (`metric=hybrid_history_selection` and related events) for observability of pool size, scores, filtering, diversity impact, and recency.
+- Format selected history into a compact prompt with relative timestamps, optional sender names, and optional channel labels when cross-channel is enabled.
 
 ## Consequences
 
 - Drafts have higher contextual relevance with bounded latency (no embedding model required for the baseline path).
 - Operators can monitor retrieval quality via structured logs (avg_score, score range, avg_age_days, diversity_skipped_count, filtered_count).
+- History prompts now include speaker and channel identity when available, improving the twin's ability to maintain conversational coherence across channels.
 - Settings control pool size, top-k, min_score, diversity threshold, recency weights, and cross-channel behavior.
-- Tests cover scoring, filtering, diversity, and each metric field.
+- Tests cover scoring, filtering, diversity, metrics, and prompt label formatting.
 
 ## Observability Evolution
 
@@ -32,19 +34,26 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - 2026-11-28: Added `diversity_skipped_count` to selection metric.
 - 2026-11-29: Added `min_selected_score` and `max_selected_score` to selection metric for score distribution observability.
 - 2026-11-30: Completed implementation of min/max selected scores in the log message and extra payload; full ADR documentation.
+- 2026-12-01: Restored full implementation after placeholder content.
+- 2026-12-02: Enhanced history prompt with sender_name and optional channel labels for richer context.
 
 ## Follow-ups
 
 - Optional embedding-based similarity when an embedding model is configured.
 - Persist selection metrics to Prometheus or a dedicated observability store.
 - Tune default weights and thresholds from production approval data.
+- Optional long-term memory retrieval over approved drafts or style checkpoints.
 
 ## References
 
-- `src/backend/app/services/twin_engine.py` (`_load_hybrid_history`, `_score_history_message`)
+- `src/backend/app/services/twin_engine.py` (`_load_hybrid_history`, `_score_history_message`, `_build_history_prompt`)
 - `src/backend/tests/test_hybrid_history_*.py`
 - Settings: `hybrid_history_*` in config
 
 ## 2026-12-01 Restoration
 
 Restored full `twin_engine.py` implementation after placeholder content. Hybrid retrieval, all structured metrics (including selected_count), relative-time prompts, and diversity/min-score logic are now live and match the unit tests.
+
+## 2026-12-02 Prompt Labels
+
+History prompt lines now include the sender name (when present) and the channel (when cross-channel retrieval is enabled). Format: `[relative-time | sender | channel] content`. Existing unit tests for these labels now pass.

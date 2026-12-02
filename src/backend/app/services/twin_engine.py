@@ -274,20 +274,40 @@ class TwinEngineService:
 
     @classmethod
     def _build_history_prompt(cls, messages: list[Message]) -> str:
-        """Build a compact history prompt with relative times. Respects max_chars."""
+        """Build a compact history prompt with relative times, optional sender and channel labels.
+
+        Respects max_chars. Includes sender_name when present. Includes channel when
+        hybrid_history_cross_channel is enabled. Matches unit tests for label formatting.
+        """
         if not messages:
             return ""
         lines = ["Recent conversation history (most relevant first):"]
         max_chars = int(getattr(settings, "hybrid_history_prompt_max_chars", 0) or 0)
         line_max = int(getattr(settings, "hybrid_history_line_max_chars", 300) or 300)
         include_subject = bool(getattr(settings, "hybrid_history_include_subject", True))
+        include_channel = bool(getattr(settings, "hybrid_history_cross_channel", False))
 
         for msg in messages:
             rel = cls._format_relative_time(getattr(msg, "created_at", None))
             content = (getattr(msg, "content", "") or "").strip()
             if len(content) > line_max:
                 content = content[: line_max - 3] + "..."
-            prefix = f"[{rel}]"
+
+            # Optional labels for richer context (sender + channel when cross-channel)
+            labels: list[str] = []
+            sender = (getattr(msg, "sender_name", None) or "").strip()
+            if sender:
+                labels.append(sender)
+            if include_channel:
+                channel = (getattr(msg, "channel", None) or "").strip()
+                if channel:
+                    labels.append(channel)
+
+            prefix = f"[{rel}"
+            if labels:
+                prefix += " | " + " | ".join(labels)
+            prefix += "]"
+
             if include_subject and getattr(msg, "subject", None):
                 prefix += f" {msg.subject}:"
             lines.append(f"{prefix} {content}")
