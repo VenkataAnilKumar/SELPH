@@ -212,8 +212,22 @@ class TwinEngineService:
                     ages.append(max(0.0, (now - created).total_seconds() / 86400.0))
             avg_age = sum(ages) / len(ages) if ages else 0.0
 
+            # Diversity of speakers and channels in selected history
+            unique_senders = {
+                (getattr(m, "sender_name", None) or "").strip()
+                for _, m in selected
+                if (getattr(m, "sender_name", None) or "").strip()
+            }
+            unique_channels = {
+                (getattr(m, "channel", None) or "").strip()
+                for _, m in selected
+                if (getattr(m, "channel", None) or "").strip()
+            }
+            unique_sender_count = len(unique_senders)
+            unique_channel_count = len(unique_channels)
+
             logger.info(
-                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f diversity_skipped_count=%d filtered_count=%d pool=%d",
+                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d pool=%d",
                 len(selected),
                 avg_score,
                 min_s,
@@ -221,6 +235,8 @@ class TwinEngineService:
                 avg_age,
                 diversity_skipped,
                 filtered_count,
+                unique_sender_count,
+                unique_channel_count,
                 len(pool),
                 extra={
                     "metric": "hybrid_history_selection",
@@ -231,6 +247,8 @@ class TwinEngineService:
                     "avg_age_days": round(avg_age, 2),
                     "diversity_skipped_count": diversity_skipped,
                     "filtered_count": filtered_count,
+                    "unique_sender_count": unique_sender_count,
+                    "unique_channel_count": unique_channel_count,
                     "pool_size": len(pool),
                 },
             )
