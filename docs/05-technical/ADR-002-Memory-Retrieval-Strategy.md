@@ -16,13 +16,13 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - Score each message with a weighted combination of time-decay (or rank-based) recency and token-overlap Jaccard similarity to the incoming message.
 - Apply a minimum score threshold, then a greedy diversity filter to avoid near-duplicate context.
 - Fall back to pure recent history when the pool is small or no messages qualify.
-- Emit structured log metrics (`metric=hybrid_history_selection` and related events) for observability of pool size, scores, filtering, diversity impact, recency, and speaker/channel diversity.
+- Emit structured log metrics (`metric=hybrid_history_selection` and related events) for observability of pool size, scores, filtering, diversity impact, recency, speaker/channel diversity, and the pure overlap component.
 - Format selected history into a compact prompt with relative timestamps, optional sender names, and optional channel labels when cross-channel is enabled.
 
 ## Consequences
 
 - Drafts have higher contextual relevance with bounded latency (no embedding model required for the baseline path).
-- Operators can monitor retrieval quality via structured logs (avg_score, score range, avg_age_days, diversity_skipped_count, filtered_count, unique_sender_count, unique_channel_count).
+- Operators can monitor retrieval quality via structured logs (avg_score, score range, avg_age_days, avg_overlap_score, diversity_skipped_count, filtered_count, unique_sender_count, unique_channel_count).
 - History prompts now include speaker and channel identity when available, improving the twin's ability to maintain conversational coherence across channels.
 - Settings control pool size, top-k, min_score, diversity threshold, recency weights, and cross-channel behavior.
 - Tests cover scoring, filtering, diversity, metrics, and prompt label formatting.
@@ -37,6 +37,7 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - 2026-12-01: Restored full implementation after placeholder content.
 - 2026-12-02: Enhanced history prompt with sender_name and optional channel labels for richer context.
 - 2026-12-03: Added `unique_sender_count` and `unique_channel_count` to selection metric for speaker/channel diversity observability.
+- 2026-12-05: Added `avg_overlap_score` to selection metric to isolate the token-overlap similarity component from the hybrid score.
 
 ## Follow-ups
 
@@ -44,7 +45,7 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - Persist selection metrics to Prometheus or a dedicated observability store.
 - Tune default weights and thresholds from production approval data.
 - Optional long-term memory retrieval over approved drafts or style checkpoints.
-- Surface unique sender/channel diversity in the operator dashboard.
+- Surface unique sender/channel diversity and overlap quality in the operator dashboard.
 
 ## References
 
@@ -63,3 +64,7 @@ History prompt lines now include the sender name (when present) and the channel 
 ## 2026-12-03 Diversity Counts
 
 Selection metric now includes `unique_sender_count` and `unique_channel_count` so operators can see how many distinct speakers and channels appear in the retrieved history. Useful for multi-party threads and cross-channel twin behavior.
+
+## 2026-12-05 Overlap Score
+
+Selection metric now includes `avg_overlap_score` (average Jaccard similarity of selected messages to the incoming text). This isolates the content-relevance component of the hybrid score, helping operators distinguish pure recency effects from true topical overlap.

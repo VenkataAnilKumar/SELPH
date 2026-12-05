@@ -131,6 +131,7 @@ class TwinEngineService:
             return []
 
         incoming_text = getattr(incoming, "content", "") or ""
+        incoming_tokens = cls._tokenize(incoming_text)
         scored: list[tuple[float, Message, int]] = []
         for rank, msg in enumerate(pool):
             score = cls._score_history_message(msg, incoming_text, rank=rank, pool_size=len(pool))
@@ -212,6 +213,13 @@ class TwinEngineService:
                     ages.append(max(0.0, (now - created).total_seconds() / 86400.0))
             avg_age = sum(ages) / len(ages) if ages else 0.0
 
+            # Overlap component for observability (separate from hybrid score)
+            overlaps = []
+            for _, m in selected:
+                msg_tokens = cls._tokenize(getattr(m, "content", "") or "")
+                overlaps.append(cls._jaccard(incoming_tokens, msg_tokens))
+            avg_overlap = sum(overlaps) / len(overlaps) if overlaps else 0.0
+
             # Diversity of speakers and channels in selected history
             unique_senders = {
                 (getattr(m, "sender_name", None) or "").strip()
@@ -227,12 +235,13 @@ class TwinEngineService:
             unique_channel_count = len(unique_channels)
 
             logger.info(
-                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d pool=%d",
+                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f avg_overlap_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d pool=%d",
                 len(selected),
                 avg_score,
                 min_s,
                 max_s,
                 avg_age,
+                avg_overlap,
                 diversity_skipped,
                 filtered_count,
                 unique_sender_count,
@@ -245,6 +254,7 @@ class TwinEngineService:
                     "min_selected_score": round(min_s, 4),
                     "max_selected_score": round(max_s, 4),
                     "avg_age_days": round(avg_age, 2),
+                    "avg_overlap_score": round(avg_overlap, 4),
                     "diversity_skipped_count": diversity_skipped,
                     "filtered_count": filtered_count,
                     "unique_sender_count": unique_sender_count,
