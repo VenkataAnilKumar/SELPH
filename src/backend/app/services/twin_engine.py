@@ -1,1 +1,377 @@
-PLACEHOLDER_TWIN
+"""Twin engine service for SELPH digital twin.
+
+Implements hybrid short-term memory retrieval (ADR-002) with structured observability metrics,
+relative-time history prompts, diversity filtering, min-score thresholds, and fallbacks.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from datetime import datetime, UTC
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models.message import Message
+
+logger = logging.getLogger(__name__)
+
+# Basic English stopwords for token overlap (prevents artificial Jaccard inflation)
+_STOPWORDS = frozenset(
+    """
+    a an the and or but if then else when at by for with about against between into through during before after above below to from up down in out on off over under again further then once here there all any both each few more most other some such no nor not only own same so than too very can will just should now
+    is am are was were be been being have has had do does did doing
+    this that these those it its i me my we our you your he him his she her they them their
+    what which who whom whose where why how
+    """.split()
+)
+
+
+class TwinEngineService:
+    """Core service for twin drafting, context loading, and safety routing.
+
+    Focus of this restoration: production-quality hybrid history retrieval matching
+    existing unit tests and ADR-002 observability requirements.
+    """
+
+    # ------------------------------------------------------------------
+    # Hybrid history retrieval (ADR-002)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _tokenize(text: str | None) -> set[str]:
+        if not text:
+            return set()
+        tokens = re.findall(r"\b[a-zA-Z0-9$]+\b", text.lower())
+        return {t for t in tokens if t not in _STOPWORDS and len(t) > 1}
+
+    @staticmethod
+    def _jaccard(a: set[str], b: set[str]) -> float:
+        if not a or not b:
+            return 0.0
+        inter = len(a & b)
+        union = len(a | b)
+        return inter / union if union else 0.0
+
+    @classmethod
+    def _score_history_message(
+        cls,
+        message: Message,
+        incoming_text: str,
+        rank: int,
+        pool_size: int,
+    ) -> float:
+        """Hybrid score: weighted recency + stopword-filtered token overlap."""
+        incoming_tokens = cls._tokenize(incoming_text)
+        msg_tokens = cls._tokenize(getattr(message, "content", "") or "")
+        overlap = cls._jaccard(incoming_tokens, msg_tokens)
+
+        # Recency component
+        if getattr(settings, "hybrid_history_use_time_based_recency", False):
+            created = getattr(message, "created_at", None)
+            if created is None:
+                recency = 0.5
+            else:
+                now = datetime.now(UTC)
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=UTC)
+                age_days = max(0.0, (now - created).total_seconds() / 86400.0)
+                half = max(0.1, float(getattr(settings, "hybrid_history_recency_half_life_days", 7.0)))
+                recency = 0.5 ** (age_days / half)
+        else:
+            # Rank-based (0 = most recent)
+            if pool_size <= 1:
+                recency = 1.0
+            else:
+                recency = 1.0 - (rank / max(1, pool_size - 1))
+
+        rw = float(getattr(settings, "hybrid_history_recency_weight", 0.7))
+        ow = float(getattr(settings, "hybrid_history_overlap_weight", 0.3))
+        total_w = rw + ow or 1.0
+        return (rw * recency + ow * overlap) / total_w
+
+    @classmethod
+    def _load_recent_history(cls, db: Session, incoming: Message, user_id: str, limit: int | None = None) -> list[Message]:
+        """Pure recency fallback (same-sender, optional cross-channel)."""
+        limit = limit or getattr(settings, "hybrid_history_top_k", 5)
+        q = db.query(Message).filter(Message.user_id == user_id)
+        if not getattr(settings, "hybrid_history_cross_channel", False):
+            q = q.filter(Message.channel == getattr(incoming, "channel", None))
+        # Exclude the incoming message itself if present
+        if getattr(incoming, "id", None):
+            q = q.filter(Message.id != incoming.id)
+        return (
+            q.order_by(Message.created_at.desc())
+            .limit(limit)
+            .all()
+        )
+
+    @classmethod
+    def _load_hybrid_history(cls, db: Session, incoming: Message, user_id: str) -> list[Message]:
+        """Hybrid retrieval: score pool, filter, diversity, top-k. Emits structured metrics."""
+        pool_size = int(getattr(settings, "hybrid_history_pool_size", 20))
+        top_k = int(getattr(settings, "hybrid_history_top_k", 5))
+        min_score = float(getattr(settings, "hybrid_history_min_score", 0.0))
+        div_thresh = float(getattr(settings, "hybrid_history_diversity_threshold", 0.0))
+
+        # Fetch candidate pool (recency ordered)
+        q = db.query(Message).filter(Message.user_id == user_id)
+        if not getattr(settings, "hybrid_history_cross_channel", False):
+            q = q.filter(Message.channel == getattr(incoming, "channel", None))
+        if getattr(incoming, "id", None):
+            q = q.filter(Message.id != incoming.id)
+        pool: list[Message] = (
+            q.order_by(Message.created_at.desc())
+            .limit(pool_size)
+            .all()
+        )
+
+        if not pool:
+            return []
+
+        incoming_text = getattr(incoming, "content", "") or ""
+        incoming_tokens = cls._tokenize(incoming_text)
+        scored: list[tuple[float, Message, int]] = []
+        for rank, msg in enumerate(pool):
+            score = cls._score_history_message(msg, incoming_text, rank=rank, pool_size=len(pool))
+            scored.append((score, msg, rank))
+
+        # Filter by min_score
+        qualified = [(s, m, r) for s, m, r in scored if s >= min_score]
+        filtered_count = len(scored) - len(qualified)
+        if filtered_count > 0:
+            logger.info(
+                "hybrid_history_min_score_filtered filtered_count=%d min_score=%.3f pool=%d",
+                filtered_count,
+                min_score,
+                len(pool),
+                extra={
+                    "metric": "hybrid_history_min_score_filtered",
+                    "filtered_count": filtered_count,
+                    "min_score": min_score,
+                    "pool_size": len(pool),
+                },
+            )
+
+        if not qualified:
+            logger.info(
+                "hybrid_history_fallback reason=min_score pool=%d",
+                len(pool),
+                extra={"metric": "hybrid_history_fallback", "reason": "min_score", "pool_size": len(pool)},
+            )
+            return cls._load_recent_history(db, incoming, user_id, limit=top_k)
+
+        # Sort by score descending
+        qualified.sort(key=lambda x: x[0], reverse=True)
+
+        # Diversity filter (greedy)
+        selected: list[tuple[float, Message]] = []
+        diversity_skipped = 0
+        for score, msg, _ in qualified:
+            if len(selected) >= top_k:
+                break
+            if div_thresh > 0 and selected:
+                msg_tokens = cls._tokenize(getattr(msg, "content", "") or "")
+                too_similar = False
+                for _, prev in selected:
+                    prev_tokens = cls._tokenize(getattr(prev, "content", "") or "")
+                    if cls._jaccard(msg_tokens, prev_tokens) >= div_thresh:
+                        too_similar = True
+                        break
+                if too_similar:
+                    diversity_skipped += 1
+                    continue
+            selected.append((score, msg))
+
+        if diversity_skipped > 0:
+            logger.info(
+                "hybrid_history_diversity_skipped skipped=%d threshold=%.2f",
+                diversity_skipped,
+                div_thresh,
+                extra={
+                    "metric": "hybrid_history_diversity_skipped",
+                    "diversity_skipped_count": diversity_skipped,
+                    "threshold": div_thresh,
+                },
+            )
+
+        # Final selection metrics
+        if selected:
+            scores = [s for s, _ in selected]
+            avg_score = sum(scores) / len(scores)
+            min_s = min(scores)
+            max_s = max(scores)
+            # Age
+            ages = []
+            now = datetime.now(UTC)
+            for _, m in selected:
+                created = getattr(m, "created_at", None)
+                if created:
+                    if created.tzinfo is None:
+                        created = created.replace(tzinfo=UTC)
+                    ages.append(max(0.0, (now - created).total_seconds() / 86400.0))
+            avg_age = sum(ages) / len(ages) if ages else 0.0
+
+            # Overlap component for observability (separate from hybrid score)
+            overlaps = []
+            for _, m in selected:
+                msg_tokens = cls._tokenize(getattr(m, "content", "") or "")
+                overlaps.append(cls._jaccard(incoming_tokens, msg_tokens))
+            avg_overlap = sum(overlaps) / len(overlaps) if overlaps else 0.0
+
+            # Diversity of speakers and channels in selected history
+            unique_senders = {
+                (getattr(m, "sender_name", None) or "").strip()
+                for _, m in selected
+                if (getattr(m, "sender_name", None) or "").strip()
+            }
+            unique_channels = {
+                (getattr(m, "channel", None) or "").strip()
+                for _, m in selected
+                if (getattr(m, "channel", None) or "").strip()
+            }
+            unique_sender_count = len(unique_senders)
+            unique_channel_count = len(unique_channels)
+            selection_ratio = len(selected) / len(pool) if pool else 0.0
+
+            logger.info(
+                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f avg_overlap_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f pool=%d",
+                len(selected),
+                avg_score,
+                min_s,
+                max_s,
+                avg_age,
+                avg_overlap,
+                diversity_skipped,
+                filtered_count,
+                unique_sender_count,
+                unique_channel_count,
+                selection_ratio,
+                len(pool),
+                extra={
+                    "metric": "hybrid_history_selection",
+                    "selected_count": len(selected),
+                    "avg_score": round(avg_score, 4),
+                    "min_selected_score": round(min_s, 4),
+                    "max_selected_score": round(max_s, 4),
+                    "avg_age_days": round(avg_age, 2),
+                    "avg_overlap_score": round(avg_overlap, 4),
+                    "diversity_skipped_count": diversity_skipped,
+                    "filtered_count": filtered_count,
+                    "unique_sender_count": unique_sender_count,
+                    "unique_channel_count": unique_channel_count,
+                    "selection_ratio": round(selection_ratio, 4),
+                    "pool_size": len(pool),
+                },
+            )
+        else:
+            logger.info(
+                "hybrid_history_fallback reason=diversity_or_empty pool=%d",
+                len(pool),
+                extra={"metric": "hybrid_history_fallback", "reason": "diversity_or_empty"},
+            )
+            return cls._load_recent_history(db, incoming, user_id, limit=top_k)
+
+        return [m for _, m in selected]
+
+    # ------------------------------------------------------------------
+    # History prompt formatting
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _format_relative_time(created_at: datetime | None) -> str:
+        if created_at is None:
+            return "unknown time"
+        now = datetime.now(UTC)
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=UTC)
+        delta = now - created_at
+        secs = delta.total_seconds()
+        if secs < 60:
+            return "just now"
+        if secs < 3600:
+            return f"{int(secs // 60)}m ago"
+        if secs < 86400:
+            return f"{int(secs // 3600)}h ago"
+        days = int(secs // 86400)
+        if days == 1:
+            return "yesterday"
+        if days < 7:
+            return f"{days}d ago"
+        if days < 14:
+            return "last week"
+        return f"{days}d ago"
+
+    @classmethod
+    def _build_history_prompt(cls, messages: list[Message]) -> str:
+        """Build a compact history prompt with relative times, optional sender and channel labels.
+
+        Respects max_chars. Includes sender_name when present. Includes channel when
+        hybrid_history_cross_channel is enabled. Matches unit tests for label formatting.
+        """
+        if not messages:
+            return ""
+        lines = ["Recent conversation history (most relevant first):"]
+        max_chars = int(getattr(settings, "hybrid_history_prompt_max_chars", 0) or 0)
+        line_max = int(getattr(settings, "hybrid_history_line_max_chars", 300) or 300)
+        include_subject = bool(getattr(settings, "hybrid_history_include_subject", True))
+        include_channel = bool(getattr(settings, "hybrid_history_cross_channel", False))
+
+        for msg in messages:
+            rel = cls._format_relative_time(getattr(msg, "created_at", None))
+            content = (getattr(msg, "content", "") or "").strip()
+            if len(content) > line_max:
+                content = content[: line_max - 3] + "..."
+
+            # Optional labels for richer context (sender + channel when cross-channel)
+            labels: list[str] = []
+            sender = (getattr(msg, "sender_name", None) or "").strip()
+            if sender:
+                labels.append(sender)
+            if include_channel:
+                channel = (getattr(msg, "channel", None) or "").strip()
+                if channel:
+                    labels.append(channel)
+
+            prefix = f"[{rel}"
+            if labels:
+                prefix += " | " + " | ".join(labels)
+            prefix += "]"
+
+            if include_subject and getattr(msg, "subject", None):
+                prefix += f" {msg.subject}:"
+            lines.append(f"{prefix} {content}")
+
+        prompt = "\n".join(lines)
+        original_len = len(prompt)
+        if max_chars > 0 and original_len > max_chars:
+            prompt = prompt[: max_chars - 20] + "\n[... truncated]"
+            logger.info(
+                "hybrid_history_prompt_truncated original=%d limit=%d",
+                original_len,
+                max_chars,
+                extra={
+                    "metric": "hybrid_history_prompt_truncated",
+                    "original_length": original_len,
+                    "limit": max_chars,
+                },
+            )
+        else:
+            logger.info(
+                "hybrid_history_prompt_length length=%d",
+                len(prompt),
+                extra={"metric": "hybrid_history_prompt_length", "length": len(prompt)},
+            )
+        return prompt
+
+    # ------------------------------------------------------------------
+    # Stub methods required by the broader twin pipeline (safe no-ops / minimal)
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def draft_reply(cls, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """Minimal stub so imports succeed; real drafting lives in LangGraph path."""
+        return {"draft": "", "confidence": 0.0, "source": "stub"}
+
+    # Additional methods can be added as needed; core hybrid path is restored.
