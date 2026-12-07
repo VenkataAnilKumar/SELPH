@@ -55,6 +55,24 @@ class TwinEngineService:
         return inter / union if union else 0.0
 
     @classmethod
+    def _compute_recency(cls, message: Message, rank: int, pool_size: int) -> float:
+        """Return the pure recency component (0-1) used in hybrid scoring."""
+        if getattr(settings, "hybrid_history_use_time_based_recency", False):
+            created = getattr(message, "created_at", None)
+            if created is None:
+                return 0.5
+            now = datetime.now(UTC)
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=UTC)
+            age_days = max(0.0, (now - created).total_seconds() / 86400.0)
+            half = max(0.1, float(getattr(settings, "hybrid_history_recency_half_life_days", 7.0)))
+            return 0.5 ** (age_days / half)
+        # Rank-based (0 = most recent)
+        if pool_size <= 1:
+            return 1.0
+        return 1.0 - (rank / max(1, pool_size - 1))
+
+    @classmethod
     def _score_history_message(
         cls,
         message: Message,
@@ -66,25 +84,7 @@ class TwinEngineService:
         incoming_tokens = cls._tokenize(incoming_text)
         msg_tokens = cls._tokenize(getattr(message, "content", "") or "")
         overlap = cls._jaccard(incoming_tokens, msg_tokens)
-
-        # Recency component
-        if getattr(settings, "hybrid_history_use_time_based_recency", False):
-            created = getattr(message, "created_at", None)
-            if created is None:
-                recency = 0.5
-            else:
-                now = datetime.now(UTC)
-                if created.tzinfo is None:
-                    created = created.replace(tzinfo=UTC)
-                age_days = max(0.0, (now - created).total_seconds() / 86400.0)
-                half = max(0.1, float(getattr(settings, "hybrid_history_recency_half_life_days", 7.0)))
-                recency = 0.5 ** (age_days / half)
-        else:
-            # Rank-based (0 = most recent)
-            if pool_size <= 1:
-                recency = 1.0
-            else:
-                recency = 1.0 - (rank / max(1, pool_size - 1))
+        recency = cls._compute_recency(message, rank, pool_size)
 
         rw = float(getattr(settings, "hybrid_history_recency_weight", 0.7))
         ow = float(getattr(settings, "hybrid_history_overlap_weight", 0.3))
@@ -166,15 +166,15 @@ class TwinEngineService:
         qualified.sort(key=lambda x: x[0], reverse=True)
 
         # Diversity filter (greedy)
-        selected: list[tuple[float, Message]] = []
+        selected: list[tuple[float, Message, int]] = []
         diversity_skipped = 0
-        for score, msg, _ in qualified:
+        for score, msg, rank in qualified:
             if len(selected) >= top_k:
                 break
             if div_thresh > 0 and selected:
                 msg_tokens = cls._tokenize(getattr(msg, "content", "") or "")
                 too_similar = False
-                for _, prev in selected:
+                for _, prev, _ in selected:
                     prev_tokens = cls._tokenize(getattr(prev, "content", "") or "")
                     if cls._jaccard(msg_tokens, prev_tokens) >= div_thresh:
                         too_similar = True
@@ -182,7 +182,7 @@ class TwinEngineService:
                 if too_similar:
                     diversity_skipped += 1
                     continue
-            selected.append((score, msg))
+            selected.append((score, msg, rank))
 
         if diversity_skipped > 0:
             logger.info(
@@ -198,14 +198,14 @@ class TwinEngineService:
 
         # Final selection metrics
         if selected:
-            scores = [s for s, _ in selected]
+            scores = [s for s, _, _ in selected]
             avg_score = sum(scores) / len(scores)
             min_s = min(scores)
             max_s = max(scores)
             # Age
             ages = []
             now = datetime.now(UTC)
-            for _, m in selected:
+            for _, m, _ in selected:
                 created = getattr(m, "created_at", None)
                 if created:
                     if created.tzinfo is None:
@@ -215,20 +215,23 @@ class TwinEngineService:
 
             # Overlap component for observability (separate from hybrid score)
             overlaps = []
-            for _, m in selected:
+            recencies = []
+            for _, m, rank in selected:
                 msg_tokens = cls._tokenize(getattr(m, "content", "") or "")
                 overlaps.append(cls._jaccard(incoming_tokens, msg_tokens))
+                recencies.append(cls._compute_recency(m, rank, len(pool)))
             avg_overlap = sum(overlaps) / len(overlaps) if overlaps else 0.0
+            avg_recency = sum(recencies) / len(recencies) if recencies else 0.0
 
             # Diversity of speakers and channels in selected history
             unique_senders = {
                 (getattr(m, "sender_name", None) or "").strip()
-                for _, m in selected
+                for _, m, _ in selected
                 if (getattr(m, "sender_name", None) or "").strip()
             }
             unique_channels = {
                 (getattr(m, "channel", None) or "").strip()
-                for _, m in selected
+                for _, m, _ in selected
                 if (getattr(m, "channel", None) or "").strip()
             }
             unique_sender_count = len(unique_senders)
@@ -236,13 +239,14 @@ class TwinEngineService:
             selection_ratio = len(selected) / len(pool) if pool else 0.0
 
             logger.info(
-                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f avg_overlap_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f pool=%d",
+                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f avg_overlap_score=%.3f avg_recency_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f pool=%d",
                 len(selected),
                 avg_score,
                 min_s,
                 max_s,
                 avg_age,
                 avg_overlap,
+                avg_recency,
                 diversity_skipped,
                 filtered_count,
                 unique_sender_count,
@@ -257,6 +261,7 @@ class TwinEngineService:
                     "max_selected_score": round(max_s, 4),
                     "avg_age_days": round(avg_age, 2),
                     "avg_overlap_score": round(avg_overlap, 4),
+                    "avg_recency_score": round(avg_recency, 4),
                     "diversity_skipped_count": diversity_skipped,
                     "filtered_count": filtered_count,
                     "unique_sender_count": unique_sender_count,
@@ -273,7 +278,7 @@ class TwinEngineService:
             )
             return cls._load_recent_history(db, incoming, user_id, limit=top_k)
 
-        return [m for _, m in selected]
+        return [m for _, m, _ in selected]
 
     # ------------------------------------------------------------------
     # History prompt formatting
