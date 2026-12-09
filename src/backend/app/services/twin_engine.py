@@ -238,8 +238,12 @@ class TwinEngineService:
             unique_channel_count = len(unique_channels)
             selection_ratio = len(selected) / len(pool) if pool else 0.0
 
+            # Configured weights for score composition observability
+            rw = float(getattr(settings, "hybrid_history_recency_weight", 0.7))
+            ow = float(getattr(settings, "hybrid_history_overlap_weight", 0.3))
+
             logger.info(
-                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f avg_overlap_score=%.3f avg_recency_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f pool=%d",
+                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f avg_overlap_score=%.3f avg_recency_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f recency_weight=%.2f overlap_weight=%.2f pool=%d",
                 len(selected),
                 avg_score,
                 min_s,
@@ -252,6 +256,8 @@ class TwinEngineService:
                 unique_sender_count,
                 unique_channel_count,
                 selection_ratio,
+                rw,
+                ow,
                 len(pool),
                 extra={
                     "metric": "hybrid_history_selection",
@@ -267,6 +273,8 @@ class TwinEngineService:
                     "unique_sender_count": unique_sender_count,
                     "unique_channel_count": unique_channel_count,
                     "selection_ratio": round(selection_ratio, 4),
+                    "recency_weight": round(rw, 4),
+                    "overlap_weight": round(ow, 4),
                     "pool_size": len(pool),
                 },
             )
