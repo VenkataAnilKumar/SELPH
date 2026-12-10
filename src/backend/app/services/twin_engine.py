@@ -360,14 +360,17 @@ class TwinEngineService:
         original_len = len(prompt)
         if max_chars > 0 and original_len > max_chars:
             prompt = prompt[: max_chars - 20] + "\n[... truncated]"
+            ratio = original_len / max_chars if max_chars else 0.0
             logger.info(
-                "hybrid_history_prompt_truncated original=%d limit=%d",
+                "hybrid_history_prompt_truncated original=%d limit=%d truncation_ratio=%.2f",
                 original_len,
                 max_chars,
+                ratio,
                 extra={
                     "metric": "hybrid_history_prompt_truncated",
                     "original_length": original_len,
                     "limit": max_chars,
+                    "truncation_ratio": round(ratio, 2),
                 },
             )
         else:
