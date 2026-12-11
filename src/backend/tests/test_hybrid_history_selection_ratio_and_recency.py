@@ -1,4 +1,4 @@
-"""Unit test for selection_ratio, avg_recency_score, and score weights in hybrid history selection metric (ADR-002)."""
+"""Unit test for selection_ratio, avg_recency_score, score weights, and avg_content_chars in hybrid history selection metric (ADR-002)."""
 from __future__ import annotations
 
 from unittest.mock import MagicMock
@@ -18,7 +18,7 @@ def _make_message(content: str, rank_hint: int = 0) -> Message:
 
 
 def test_load_hybrid_history_emits_selection_ratio_and_avg_recency(caplog):
-    """Selection metric includes selection_ratio, avg_recency_score, and configured weights."""
+    """Selection metric includes selection_ratio, avg_recency_score, configured weights, and avg_content_chars."""
     pool = [
         _make_message("pro plan pricing $49", rank_hint=0),
         _make_message("unrelated weather chat", rank_hint=1),
@@ -44,6 +44,7 @@ def test_load_hybrid_history_emits_selection_ratio_and_avg_recency(caplog):
     avg_recency = getattr(rec, "avg_recency_score", None)
     recency_weight = getattr(rec, "recency_weight", None)
     overlap_weight = getattr(rec, "overlap_weight", None)
+    avg_content = getattr(rec, "avg_content_chars", None)
 
     if selection_ratio is None:
         assert "selection_ratio=" in rec.message
@@ -64,3 +65,8 @@ def test_load_hybrid_history_emits_selection_ratio_and_avg_recency(caplog):
         assert "overlap_weight=" in rec.message
     else:
         assert 0.0 <= overlap_weight <= 1.0
+
+    if avg_content is None:
+        assert "avg_content_chars=" in rec.message
+    else:
+        assert avg_content >= 0.0
