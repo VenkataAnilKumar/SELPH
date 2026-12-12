@@ -242,12 +242,13 @@ class TwinEngineService:
             rw = float(getattr(settings, "hybrid_history_recency_weight", 0.7))
             ow = float(getattr(settings, "hybrid_history_overlap_weight", 0.3))
 
-            # Average content length for density / prompt-bloat observability
+            # Content length for density / prompt-bloat observability
             content_lens = [len(getattr(m, "content", "") or "") for _, m, _ in selected]
             avg_content_chars = sum(content_lens) / len(content_lens) if content_lens else 0.0
+            total_content_chars = sum(content_lens)
 
             logger.info(
-                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f avg_overlap_score=%.3f avg_recency_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f recency_weight=%.2f overlap_weight=%.2f avg_content_chars=%.1f pool=%d",
+                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f avg_overlap_score=%.3f avg_recency_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f recency_weight=%.2f overlap_weight=%.2f avg_content_chars=%.1f total_content_chars=%d pool=%d",
                 len(selected),
                 avg_score,
                 min_s,
@@ -263,6 +264,7 @@ class TwinEngineService:
                 rw,
                 ow,
                 avg_content_chars,
+                total_content_chars,
                 len(pool),
                 extra={
                     "metric": "hybrid_history_selection",
@@ -281,6 +283,7 @@ class TwinEngineService:
                     "recency_weight": round(rw, 4),
                     "overlap_weight": round(ow, 4),
                     "avg_content_chars": round(avg_content_chars, 1),
+                    "total_content_chars": total_content_chars,
                     "pool_size": len(pool),
                 },
             )
