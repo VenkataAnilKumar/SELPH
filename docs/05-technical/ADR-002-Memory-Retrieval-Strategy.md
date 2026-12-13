@@ -16,15 +16,15 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - Score each message with a weighted combination of time-decay (or rank-based) recency and token-overlap Jaccard similarity to the incoming message.
 - Apply a minimum score threshold, then a greedy diversity filter to avoid near-duplicate context.
 - Fall back to pure recent history when the pool is small or no messages qualify.
-- Emit structured log metrics (`metric=hybrid_history_selection` and related events) for observability of pool size, scores, filtering, diversity impact, recency, speaker/channel diversity, pure overlap component, pure recency component, the configured weights, average content length, and total content length.
+- Emit structured log metrics (`metric=hybrid_history_selection` and related events) for observability of pool size, scores, filtering, diversity impact, recency, speaker/channel diversity, pure overlap component, pure recency component, the configured weights, average content length, total content length, and content-length range (min/max).
 - Format selected history into a compact prompt with relative timestamps, optional sender names, and optional channel labels when cross-channel is enabled.
 - Emit `hybrid_history_prompt_truncated` (with truncation_ratio) when the assembled prompt exceeds the character limit.
 
 ## Consequences
 
 - Drafts have higher contextual relevance with bounded latency (no embedding model required for the baseline path).
-- Operators can monitor retrieval quality via structured logs (avg_score, score range, avg_age_days, avg_overlap_score, avg_recency_score, diversity_skipped_count, filtered_count, unique_sender_count, unique_channel_count, selection_ratio, recency_weight, overlap_weight, avg_content_chars, total_content_chars).
-- Operators can quantify history-prompt context pressure via truncation_ratio on the truncated metric and density via avg_content_chars / total_content_chars.
+- Operators can monitor retrieval quality via structured logs (avg_score, score range, avg_age_days, avg_overlap_score, avg_recency_score, diversity_skipped_count, filtered_count, unique_sender_count, unique_channel_count, selection_ratio, recency_weight, overlap_weight, avg_content_chars, total_content_chars, min_content_chars, max_content_chars).
+- Operators can quantify history-prompt context pressure via truncation_ratio on the truncated metric and density via avg_content_chars / total_content_chars / min-max range.
 - History prompts now include speaker and channel identity when available, improving the twin's ability to maintain conversational coherence across channels.
 - Settings control pool size, top-k, min_score, diversity threshold, recency weights, and cross-channel behavior.
 - Tests cover scoring, filtering, diversity, metrics, and prompt label formatting.
@@ -46,6 +46,7 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - 2026-12-10: Added `truncation_ratio` to `hybrid_history_prompt_truncated` metric to quantify prompt context pressure.
 - 2026-12-11: Added `avg_content_chars` to selection metric for history density / prompt-bloat observability.
 - 2026-12-12: Added `total_content_chars` to selection metric for absolute history density / prompt-bloat observability.
+- 2026-12-13: Added `min_content_chars` and `max_content_chars` to selection metric for content-length distribution / outlier observability.
 
 ## Follow-ups
 
@@ -53,7 +54,7 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - Persist selection metrics to Prometheus or a dedicated observability store.
 - Tune default weights and thresholds from production approval data.
 - Optional long-term memory retrieval over approved drafts or style checkpoints.
-- Surface unique sender/channel diversity, overlap quality, recency contribution, configured weights, prompt truncation ratio, average content length, and total content length in the operator dashboard.
+- Surface unique sender/channel diversity, overlap quality, recency contribution, configured weights, prompt truncation ratio, average content length, total content length, and content-length range in the operator dashboard.
 
 ## References
 
@@ -100,3 +101,7 @@ Selection metric now includes `avg_content_chars` (average character length of t
 ## 2026-12-12 Total Content Length
 
 Selection metric now includes `total_content_chars` (sum of character lengths of the selected messages). This surfaces absolute history density so operators can correlate total volume with truncation events or prompt bloat, complementing the average and helping decide when to add summarization or raise limits.
+
+## 2026-12-13 Content Length Range
+
+Selection metric now includes `min_content_chars` and `max_content_chars`. Together with the average and total, this surfaces the distribution of selected message lengths so operators can spot outlier long messages that disproportionately drive prompt size or truncation risk.
