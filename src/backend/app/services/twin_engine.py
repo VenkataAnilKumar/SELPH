@@ -212,6 +212,8 @@ class TwinEngineService:
                         created = created.replace(tzinfo=UTC)
                     ages.append(max(0.0, (now - created).total_seconds() / 86400.0))
             avg_age = sum(ages) / len(ages) if ages else 0.0
+            min_age = min(ages) if ages else 0.0
+            max_age = max(ages) if ages else 0.0
 
             # Overlap component for observability (separate from hybrid score)
             overlaps = []
@@ -250,12 +252,14 @@ class TwinEngineService:
             max_content_chars = max(content_lens) if content_lens else 0
 
             logger.info(
-                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f avg_overlap_score=%.3f avg_recency_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f recency_weight=%.2f overlap_weight=%.2f avg_content_chars=%.1f total_content_chars=%d min_content_chars=%d max_content_chars=%d pool=%d",
+                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f min_age_days=%.2f max_age_days=%.2f avg_overlap_score=%.3f avg_recency_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f recency_weight=%.2f overlap_weight=%.2f avg_content_chars=%.1f total_content_chars=%d min_content_chars=%d max_content_chars=%d pool=%d",
                 len(selected),
                 avg_score,
                 min_s,
                 max_s,
                 avg_age,
+                min_age,
+                max_age,
                 avg_overlap,
                 avg_recency,
                 diversity_skipped,
@@ -277,6 +281,8 @@ class TwinEngineService:
                     "min_selected_score": round(min_s, 4),
                     "max_selected_score": round(max_s, 4),
                     "avg_age_days": round(avg_age, 2),
+                    "min_age_days": round(min_age, 2),
+                    "max_age_days": round(max_age, 2),
                     "avg_overlap_score": round(avg_overlap, 4),
                     "avg_recency_score": round(avg_recency, 4),
                     "diversity_skipped_count": diversity_skipped,
