@@ -216,6 +216,7 @@ class TwinEngineService:
             min_age = min(ages) if ages else 0.0
             max_age = max(ages) if ages else 0.0
             std_age = statistics.stdev(ages) if len(ages) > 1 else 0.0
+            median_age = statistics.median(ages) if ages else 0.0
 
             # Overlap component for observability (separate from hybrid score)
             overlaps = []
@@ -253,9 +254,10 @@ class TwinEngineService:
             min_content_chars = min(content_lens) if content_lens else 0
             max_content_chars = max(content_lens) if content_lens else 0
             std_content_chars = statistics.stdev(content_lens) if len(content_lens) > 1 else 0.0
+            median_content_chars = statistics.median(content_lens) if content_lens else 0.0
 
             logger.info(
-                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f min_age_days=%.2f max_age_days=%.2f std_age_days=%.2f avg_overlap_score=%.3f avg_recency_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f recency_weight=%.2f overlap_weight=%.2f avg_content_chars=%.1f total_content_chars=%d min_content_chars=%d max_content_chars=%d std_content_chars=%.1f pool=%d",
+                "hybrid_history_selection selected=%d avg_score=%.3f min_selected_score=%.3f max_selected_score=%.3f avg_age_days=%.2f min_age_days=%.2f max_age_days=%.2f std_age_days=%.2f median_age_days=%.2f avg_overlap_score=%.3f avg_recency_score=%.3f diversity_skipped_count=%d filtered_count=%d unique_sender_count=%d unique_channel_count=%d selection_ratio=%.3f recency_weight=%.2f overlap_weight=%.2f avg_content_chars=%.1f total_content_chars=%d min_content_chars=%d max_content_chars=%d std_content_chars=%.1f median_content_chars=%.1f pool=%d",
                 len(selected),
                 avg_score,
                 min_s,
@@ -264,6 +266,7 @@ class TwinEngineService:
                 min_age,
                 max_age,
                 std_age,
+                median_age,
                 avg_overlap,
                 avg_recency,
                 diversity_skipped,
@@ -278,6 +281,7 @@ class TwinEngineService:
                 min_content_chars,
                 max_content_chars,
                 std_content_chars,
+                median_content_chars,
                 len(pool),
                 extra={
                     "metric": "hybrid_history_selection",
@@ -289,6 +293,7 @@ class TwinEngineService:
                     "min_age_days": round(min_age, 2),
                     "max_age_days": round(max_age, 2),
                     "std_age_days": round(std_age, 2),
+                    "median_age_days": round(median_age, 2),
                     "avg_overlap_score": round(avg_overlap, 4),
                     "avg_recency_score": round(avg_recency, 4),
                     "diversity_skipped_count": diversity_skipped,
@@ -303,6 +308,7 @@ class TwinEngineService:
                     "min_content_chars": min_content_chars,
                     "max_content_chars": max_content_chars,
                     "std_content_chars": round(std_content_chars, 1),
+                    "median_content_chars": round(median_content_chars, 1),
                     "pool_size": len(pool),
                 },
             )
