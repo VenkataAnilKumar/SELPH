@@ -52,6 +52,7 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - 2026-12-16: Added `median_age_days` and `median_content_chars` to selection metric for outlier-robust central tendency / skew observability.
 - 2026-12-18: Added `p90_age_days` and `p90_content_chars` to selection metric for robust upper-tail / outlier observability.
 - 2026-12-19: Added `p10_age_days` and `p10_content_chars` to selection metric for robust lower-tail / outlier observability.
+- 2026-12-20: Documented planned `skew_age_days` and `skew_content_chars` (mean − median) as the next distribution-shape signal. Complements existing mean/median/std/p10/p90 without requiring additional computation libraries.
 
 ## Follow-ups
 
@@ -60,6 +61,7 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - Tune default weights and thresholds from production approval data.
 - Optional long-term memory retrieval over approved drafts or style checkpoints.
 - Surface unique sender/channel diversity, overlap quality, recency contribution, configured weights, prompt truncation ratio, average content length, total content length, content-length range, age range, standard deviations, medians, and 90th and 10th percentiles in the operator dashboard.
+- Implement `skew_age_days` and `skew_content_chars` in the selection metric (mean − median) for explicit skew detection.
 
 ## References
 
@@ -130,3 +132,7 @@ Selection metric now includes `p90_age_days` and `p90_content_chars` (90th perce
 ## 2026-12-19 Lower Tail Percentile
 
 Selection metric now includes `p10_age_days` and `p10_content_chars` (10th percentile via `statistics.quantiles`). These provide a robust lower-tail measure that is less sensitive to a single extreme outlier than raw min, helping operators better assess typical low-end recency (very fresh messages) and content density for detecting strong recency bias or unusually short context that may affect prompt quality or diversity.
+
+## 2026-12-20 Planned Skew Metrics
+
+Documented `skew_age_days = avg_age_days - median_age_days` and `skew_content_chars = avg_content_chars - median_content_chars` as the next incremental observability field. Positive values indicate right-skew (outlier long/old messages); negative values indicate left-skew. Completes the basic distribution shape picture (central tendency + spread + tails + skew) with zero new dependencies.
