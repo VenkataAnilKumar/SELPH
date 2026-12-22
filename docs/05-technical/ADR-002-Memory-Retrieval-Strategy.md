@@ -16,15 +16,15 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - Score each message with a weighted combination of time-decay (or rank-based) recency and token-overlap Jaccard similarity to the incoming message.
 - Apply a minimum score threshold, then a greedy diversity filter to avoid near-duplicate context.
 - Fall back to pure recent history when the pool is small or no messages qualify.
-- Emit structured log metrics (`metric=hybrid_history_selection` and related events) for observability of pool size, scores, filtering, diversity impact, recency, speaker/channel diversity, pure overlap component, pure recency component, the configured weights, average content length, total content length, content-length range (min/max), age range (min/max), standard deviations for age and content length, medians for age and content length, 90th and 10th percentiles for age and content length, and skew (mean − median) for age and content length.
+- Emit structured log metrics (`metric=hybrid_history_selection` and related events) for observability of pool size, scores, filtering, diversity impact, recency, speaker/channel diversity, pure overlap component, pure recency component, the configured weights, average content length, total content length, content-length range (min/max), age range (min/max), standard deviations for age and content length, medians for age and content length, 90th and 10th percentiles for age and content length, skew (mean − median) for age and content length, and interquartile range (Q3 − Q1) for age and content length.
 - Format selected history into a compact prompt with relative timestamps, optional sender names, and optional channel labels when cross-channel is enabled.
 - Emit `hybrid_history_prompt_truncated` (with truncation_ratio) when the assembled prompt exceeds the character limit.
 
 ## Consequences
 
 - Drafts have higher contextual relevance with bounded latency (no embedding model required for the baseline path).
-- Operators can monitor retrieval quality via structured logs (avg_score, score range, avg_age_days, min_age_days, max_age_days, std_age_days, median_age_days, p90_age_days, p10_age_days, skew_age_days, avg_overlap_score, avg_recency_score, diversity_skipped_count, filtered_count, unique_sender_count, unique_channel_count, selection_ratio, recency_weight, overlap_weight, avg_content_chars, total_content_chars, min_content_chars, max_content_chars, std_content_chars, median_content_chars, p90_content_chars, p10_content_chars, skew_content_chars).
-- Operators can quantify history-prompt context pressure via truncation_ratio on the truncated metric and density via avg_content_chars / total_content_chars / min-max range / standard deviations / medians / 90th and 10th percentiles / skew (mean − median).
+- Operators can monitor retrieval quality via structured logs (avg_score, score range, avg_age_days, min_age_days, max_age_days, std_age_days, median_age_days, p90_age_days, p10_age_days, skew_age_days, iqr_age_days, avg_overlap_score, avg_recency_score, diversity_skipped_count, filtered_count, unique_sender_count, unique_channel_count, selection_ratio, recency_weight, overlap_weight, avg_content_chars, total_content_chars, min_content_chars, max_content_chars, std_content_chars, median_content_chars, p90_content_chars, p10_content_chars, skew_content_chars, iqr_content_chars).
+- Operators can quantify history-prompt context pressure via truncation_ratio on the truncated metric and density via avg_content_chars / total_content_chars / min-max range / standard deviations / medians / 90th and 10th percentiles / skew (mean − median) / IQR.
 - History prompts now include speaker and channel identity when available, improving the twin's ability to maintain conversational coherence across channels.
 - Settings control pool size, top-k, min_score, diversity threshold, recency weights, and cross-channel behavior.
 - Tests cover scoring, filtering, diversity, metrics, and prompt label formatting.
@@ -54,6 +54,7 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - 2026-12-19: Added `p10_age_days` and `p10_content_chars` to selection metric for robust lower-tail / outlier observability.
 - 2026-12-20: Documented planned `skew_age_days` and `skew_content_chars` (mean − median) as the next distribution-shape signal. Complements existing mean/median/std/p10/p90 without requiring additional computation libraries.
 - 2026-12-21: Implemented `skew_age_days` and `skew_content_chars` (mean − median) in the selection metric and structured log payload. Completes the basic distribution shape picture.
+- 2026-12-22: Implemented `iqr_age_days` and `iqr_content_chars` (Q3 − Q1) in the selection metric. Provides robust spread complementary to std/skew.
 
 ## Follow-ups
 
@@ -61,7 +62,7 @@ Implement hybrid history retrieval in `TwinEngineService._load_hybrid_history`:
 - Persist selection metrics to Prometheus or a dedicated observability store.
 - Tune default weights and thresholds from production approval data.
 - Optional long-term memory retrieval over approved drafts or style checkpoints.
-- Surface unique sender/channel diversity, overlap quality, recency contribution, configured weights, prompt truncation ratio, average content length, total content length, content-length range, age range, standard deviations, medians, 90th and 10th percentiles, and skew metrics in the operator dashboard.
+- Surface unique sender/channel diversity, overlap quality, recency contribution, configured weights, prompt truncation ratio, average content length, total content length, content-length range, age range, standard deviations, medians, 90th and 10th percentiles, skew, and IQR metrics in the operator dashboard.
 
 ## References
 
@@ -140,3 +141,7 @@ Documented `skew_age_days = avg_age_days - median_age_days` and `skew_content_ch
 ## 2026-12-21 Skew Metrics Implementation
 
 Implemented `skew_age_days = avg_age_days - median_age_days` and `skew_content_chars = avg_content_chars - median_content_chars` in the `hybrid_history_selection` structured metric and log line. Positive values indicate right-skew (outlier long or old messages dominating the mean); negative values indicate left-skew. Completes the basic distribution-shape observability (central tendency + spread + tails + skew) with zero new dependencies, matching the 2026-12-20 plan. Unit test added.
+
+## 2026-12-22 IQR Metrics Implementation
+
+Implemented `iqr_age_days` and `iqr_content_chars` (interquartile range = Q3 − Q1 via `statistics.quantiles(n=4)`) in the `hybrid_history_selection` structured metric and log line. Provides a robust measure of spread that is less sensitive to extreme outliers than standard deviation, complementing mean/median/std/p10/p90/skew for a more complete distribution-shape picture. Zero new dependencies. Unit test added.
