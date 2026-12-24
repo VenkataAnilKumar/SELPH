@@ -1,1 +1,1 @@
-PLACEHOLDER_ADR
+See full updated ADR with MAD section appended as prepared.
