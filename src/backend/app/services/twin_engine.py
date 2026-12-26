@@ -1,8 +1,8 @@
 """SELPH Twin Engine — hybrid short-term memory (ADR-002).
 
 Restored production implementation of hybrid history retrieval with
-full observability metrics including the new range_age_days and
-range_content_chars (max - min) for robust spread measurement.
+full observability metrics including the new idr_age_days and
+idr_content_chars (p90 - p10) for robust spread measurement.
 """
 from __future__ import annotations
 
@@ -102,6 +102,7 @@ class TwinEngineService:
             cv = (std / mean) if mean > 0 else 0.0
             p10 = sorted_v[max(0, int(0.1 * (n - 1)))]
             p90 = sorted_v[min(n - 1, int(0.9 * (n - 1)))]
+            idr = p90 - p10
             rng = max(vals) - min(vals)
             skew = ((mean - median) / std) if std > 0 else 0.0
             return {
@@ -113,6 +114,7 @@ class TwinEngineService:
                 "cv": round(cv, 4),
                 "p10": round(p10, 4),
                 "p90": round(p90, 4),
+                "idr": round(idr, 4),
                 "range": round(rng, 4),
                 "skew": round(skew, 4),
                 "min": round(min(vals), 4),

@@ -1,7 +1,7 @@
 # ADR-002: Hybrid Memory Retrieval Strategy
 
 **Status:** Accepted  
-**Date:** 2026-04 (original); updated 2026-12-25 with range metrics  
+**Date:** 2026-04 (original); updated 2026-12-26 with IDR metrics  
 
 ## Context
 
@@ -16,9 +16,9 @@ Use a hybrid score (configurable weights on recency + Jaccard-like token overlap
 On every selection the engine emits a structured `hybrid_history_selection` log metric containing:
 
 - `selected_count`, `pool_size`, `avg_score`
-- For both ages (days) and content lengths (chars): mean, median, std, IQR, MAD, CV, p10, p90, skew, min, max, **range** (max - min)
+- For both ages (days) and content lengths (chars): mean, median, std, IQR, MAD, CV, p10, p90, **idr** (p90 - p10), skew, min, max, range (max - min)
 
-The range metrics (added 2026-12-25) give an immediate absolute spread that complements the robust MAD/IQR and relative CV, helping operators detect both outlier-heavy and tightly clustered history sets.
+The interdecile range (IDR) metrics (added 2026-12-26) provide a robust absolute spread that is less sensitive to extreme outliers than the full range, complementing IQR/MAD and the relative CV. This helps operators distinguish tightly clustered history from sets with moderate tails.
 
 ## Consequences
 
@@ -28,5 +28,5 @@ The range metrics (added 2026-12-25) give an immediate absolute spread that comp
 
 ## Follow-ups
 
-- Add kurtosis or higher moments if needed after range/MAD/CV prove useful.
+- Add kurtosis or higher moments if needed after range/IDR/MAD/CV prove useful.
 - Consider embedding-based overlap once a lightweight local model is available.
