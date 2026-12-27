@@ -1,7 +1,7 @@
 # ADR-002: Hybrid Memory Retrieval Strategy
 
 **Status:** Accepted  
-**Date:** 2026-04 (original); updated 2026-12-26 with IDR metrics  
+**Date:** 2026-04 (original); updated 2026-12-27 with kurtosis metrics  
 
 ## Context
 
@@ -16,9 +16,9 @@ Use a hybrid score (configurable weights on recency + Jaccard-like token overlap
 On every selection the engine emits a structured `hybrid_history_selection` log metric containing:
 
 - `selected_count`, `pool_size`, `avg_score`
-- For both ages (days) and content lengths (chars): mean, median, std, IQR, MAD, CV, p10, p90, **idr** (p90 - p10), skew, min, max, range (max - min)
+- For both ages (days) and content lengths (chars): mean, median, std, IQR, MAD, CV, p10, p90, idr (p90 - p10), skew, **kurtosis** (excess), min, max, range (max - min)
 
-The interdecile range (IDR) metrics (added 2026-12-26) provide a robust absolute spread that is less sensitive to extreme outliers than the full range, complementing IQR/MAD and the relative CV. This helps operators distinguish tightly clustered history from sets with moderate tails.
+The excess kurtosis metrics (added 2026-12-27) quantify distribution shape: positive values indicate heavier tails / more peaked centers relative to a normal distribution; negative values indicate lighter tails. This complements IQR/MAD/IDR/range for robust spread and helps operators distinguish tightly clustered history from sets with outlier-driven tails. Computed via fourth/second central moments; returns 0.0 for n < 4.
 
 ## Consequences
 
@@ -28,5 +28,5 @@ The interdecile range (IDR) metrics (added 2026-12-26) provide a robust absolute
 
 ## Follow-ups
 
-- Add kurtosis or higher moments if needed after range/IDR/MAD/CV prove useful.
 - Consider embedding-based overlap once a lightweight local model is available.
+- Persist kurtosis alongside other distribution metrics for longitudinal monitoring of history diversity.

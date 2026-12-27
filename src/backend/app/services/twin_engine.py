@@ -1,8 +1,8 @@
 """SELPH Twin Engine — hybrid short-term memory (ADR-002).
 
 Restored production implementation of hybrid history retrieval with
-full observability metrics including the new idr_age_days and
-idr_content_chars (p90 - p10) for robust spread measurement.
+full observability metrics including kurtosis_age_days and
+kurtosis_content_chars (excess kurtosis) for distribution shape.
 """
 from __future__ import annotations
 
@@ -66,6 +66,20 @@ class TwinEngineService:
         return len(ta & tb) / len(ta | tb)
 
     @staticmethod
+    def _excess_kurtosis(vals: list[float]) -> float:
+        """Compute excess kurtosis (Fisher's). Returns 0.0 for n < 4 or zero variance."""
+        n = len(vals)
+        if n < 4:
+            return 0.0
+        mean = statistics.mean(vals)
+        # Sample second and fourth central moments
+        m2 = sum((x - mean) ** 2 for x in vals) / n
+        if m2 <= 0:
+            return 0.0
+        m4 = sum((x - mean) ** 4 for x in vals) / n
+        return (m4 / (m2 ** 2)) - 3.0
+
+    @staticmethod
     def _compute_selection_metrics(selected: list[Message]) -> dict[str, float]:
         """Compute robust statistics over the selected history set."""
         if not selected:
@@ -105,6 +119,7 @@ class TwinEngineService:
             idr = p90 - p10
             rng = max(vals) - min(vals)
             skew = ((mean - median) / std) if std > 0 else 0.0
+            kurt = TwinEngineService._excess_kurtosis(vals)
             return {
                 "mean": round(mean, 4),
                 "median": round(median, 4),
@@ -117,6 +132,7 @@ class TwinEngineService:
                 "idr": round(idr, 4),
                 "range": round(rng, 4),
                 "skew": round(skew, 4),
+                "kurtosis": round(kurt, 4),
                 "min": round(min(vals), 4),
                 "max": round(max(vals), 4),
             }
