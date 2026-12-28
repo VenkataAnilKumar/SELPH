@@ -1,8 +1,8 @@
 """SELPH Twin Engine — hybrid short-term memory (ADR-002).
 
 Restored production implementation of hybrid history retrieval with
-full observability metrics including kurtosis_age_days and
-kurtosis_content_chars (excess kurtosis) for distribution shape.
+full observability metrics including geom_age_days and
+geom_content_chars (geometric mean) for multiplicative central tendency.
 """
 from __future__ import annotations
 
@@ -120,6 +120,12 @@ class TwinEngineService:
             rng = max(vals) - min(vals)
             skew = ((mean - median) / std) if std > 0 else 0.0
             kurt = TwinEngineService._excess_kurtosis(vals)
+            # Geometric mean for positive values (multiplicative central tendency)
+            try:
+                positive = [v for v in vals if v > 0]
+                geom = statistics.geometric_mean(positive) if positive else 0.0
+            except (statistics.StatisticsError, ValueError):
+                geom = 0.0
             return {
                 "mean": round(mean, 4),
                 "median": round(median, 4),
@@ -133,6 +139,7 @@ class TwinEngineService:
                 "range": round(rng, 4),
                 "skew": round(skew, 4),
                 "kurtosis": round(kurt, 4),
+                "geom": round(geom, 4),
                 "min": round(min(vals), 4),
                 "max": round(max(vals), 4),
             }
