@@ -1,7 +1,7 @@
 # ADR-002: Hybrid Memory Retrieval Strategy
 
 **Status:** Accepted  
-**Date:** 2026-04 (original); updated 2026-12-27 with kurtosis metrics  
+**Date:** 2026-04 (original); updated 2026-12-28 with geometric mean metrics  
 
 ## Context
 
@@ -16,9 +16,9 @@ Use a hybrid score (configurable weights on recency + Jaccard-like token overlap
 On every selection the engine emits a structured `hybrid_history_selection` log metric containing:
 
 - `selected_count`, `pool_size`, `avg_score`
-- For both ages (days) and content lengths (chars): mean, median, std, IQR, MAD, CV, p10, p90, idr (p90 - p10), skew, **kurtosis** (excess), min, max, range (max - min)
+- For both ages (days) and content lengths (chars): mean, median, std, IQR, MAD, CV, p10, p90, idr (p90 - p10), skew, kurtosis (excess), **geom** (geometric mean), min, max, range (max - min)
 
-The excess kurtosis metrics (added 2026-12-27) quantify distribution shape: positive values indicate heavier tails / more peaked centers relative to a normal distribution; negative values indicate lighter tails. This complements IQR/MAD/IDR/range for robust spread and helps operators distinguish tightly clustered history from sets with outlier-driven tails. Computed via fourth/second central moments; returns 0.0 for n < 4.
+The geometric mean metrics (added 2026-12-28) provide a multiplicative central tendency for positive values (ages and lengths), less sensitive to extreme outliers than the arithmetic mean and complementary to the median. Computed via `statistics.geometric_mean` on positive values only; returns 0.0 if none positive. This helps operators understand typical scale when distributions are log-like.
 
 ## Consequences
 
@@ -29,4 +29,4 @@ The excess kurtosis metrics (added 2026-12-27) quantify distribution shape: posi
 ## Follow-ups
 
 - Consider embedding-based overlap once a lightweight local model is available.
-- Persist kurtosis alongside other distribution metrics for longitudinal monitoring of history diversity.
+- Persist geometric mean alongside other distribution metrics for longitudinal monitoring of history diversity.
