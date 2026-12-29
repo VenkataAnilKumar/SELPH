@@ -1,8 +1,8 @@
 """SELPH Twin Engine — hybrid short-term memory (ADR-002).
 
 Restored production implementation of hybrid history retrieval with
-full observability metrics including geom_age_days and
-geom_content_chars (geometric mean) for multiplicative central tendency.
+full observability metrics including geometric mean, selection ratio,
+avg recency score, and configured score weights.
 """
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ class TwinEngineService:
         return {t for t in tokens if t not in _STOPWORDS and len(t) > 2}
 
     @staticmethod
-    def _score_history_message(msg: Message, incoming: str, rank: int, pool_size: int) -> float:
-        """Hybrid score: weighted recency + token overlap."""
+    def _score_history_message(msg: Message, incoming: str, rank: int, pool_size: int) -> tuple[float, float]:
+        """Hybrid score and pure recency component. Returns (hybrid_score, recency)."""
         overlap_weight = getattr(settings, "hybrid_history_overlap_weight", 0.6)
         recency_weight = getattr(settings, "hybrid_history_recency_weight", 0.4)
 
@@ -56,7 +56,8 @@ class TwinEngineService:
         else:
             recency = 1.0 - (rank / max(pool_size, 1)) * 0.8
 
-        return overlap_weight * overlap + recency_weight * recency
+        hybrid = overlap_weight * overlap + recency_weight * recency
+        return hybrid, recency
 
     @staticmethod
     def _jaccard(a: str, b: str) -> float:
@@ -152,6 +153,9 @@ class TwinEngineService:
             metrics[f"{k}_age_days"] = v
         for k, v in len_stats.items():
             metrics[f"{k}_content_chars"] = v
+        # Alias for existing test expectations
+        if "mean_content_chars" in metrics:
+            metrics["avg_content_chars"] = metrics["mean_content_chars"]
         return metrics
 
     @staticmethod
@@ -174,14 +178,14 @@ class TwinEngineService:
             return TwinEngineService._load_recent_history(db, incoming_msg, user_id)
 
         incoming_text = getattr(incoming_msg, "content", "") or ""
-        scored = []
+        scored = []  # (hybrid_score, recency, msg)
         for rank, msg in enumerate(pool):
-            score = TwinEngineService._score_history_message(msg, incoming_text, rank, len(pool))
-            scored.append((score, msg))
+            hybrid, recency = TwinEngineService._score_history_message(msg, incoming_text, rank, len(pool))
+            scored.append((hybrid, recency, msg))
 
         scored.sort(key=lambda x: x[0], reverse=True)
 
-        qualified = [(s, m) for s, m in scored if s >= min_score]
+        qualified = [(s, r, m) for s, r, m in scored if s >= min_score]
         if not qualified:
             logger.info(
                 "hybrid_history_fallback",
@@ -190,8 +194,9 @@ class TwinEngineService:
             return TwinEngineService._load_recent_history(db, incoming_msg, user_id)
 
         selected: list[Message] = []
+        selected_recencies: list[float] = []
         skipped = 0
-        for score, msg in qualified:
+        for score, recency, msg in qualified:
             if len(selected) >= top_k:
                 break
             content = getattr(msg, "content", "") or ""
@@ -204,6 +209,7 @@ class TwinEngineService:
                         break
             if not too_similar:
                 selected.append(msg)
+                selected_recencies.append(recency)
 
         if skipped:
             logger.info(
@@ -212,10 +218,14 @@ class TwinEngineService:
             )
 
         metrics = TwinEngineService._compute_selection_metrics(selected)
-        avg_score = statistics.mean([s for s, _ in scored[: len(selected)]]) if selected else 0.0
+        avg_score = statistics.mean([s for s, _, _ in scored[: len(selected)]]) if selected else 0.0
         metrics["avg_score"] = round(avg_score, 4)
         metrics["selected_count"] = float(len(selected))
         metrics["pool_size"] = float(len(pool))
+        metrics["selection_ratio"] = round(len(selected) / len(pool), 4) if pool else 0.0
+        metrics["avg_recency_score"] = round(statistics.mean(selected_recencies), 4) if selected_recencies else 0.0
+        metrics["recency_weight"] = round(getattr(settings, "hybrid_history_recency_weight", 0.4), 4)
+        metrics["overlap_weight"] = round(getattr(settings, "hybrid_history_overlap_weight", 0.6), 4)
 
         logger.info("hybrid_history_selection", extra=metrics)
 
