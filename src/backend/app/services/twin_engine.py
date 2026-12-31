@@ -1,8 +1,8 @@
 """SELPH Twin Engine — hybrid short-term memory (ADR-002).
 
 Restored production implementation of hybrid history retrieval with
-full observability metrics including geometric mean, selection ratio,
-avg recency score, and configured score weights.
+full observability metrics including geometric mean, harmonic mean,
+selection ratio, avg recency score, and configured score weights.
 """
 from __future__ import annotations
 
@@ -127,6 +127,12 @@ class TwinEngineService:
                 geom = statistics.geometric_mean(positive) if positive else 0.0
             except (statistics.StatisticsError, ValueError):
                 geom = 0.0
+            # Harmonic mean for positive values (rate-oriented central tendency)
+            try:
+                positive_h = [v for v in vals if v > 0]
+                harm = statistics.harmonic_mean(positive_h) if positive_h else 0.0
+            except (statistics.StatisticsError, ValueError):
+                harm = 0.0
             return {
                 "mean": round(mean, 4),
                 "median": round(median, 4),
@@ -141,6 +147,7 @@ class TwinEngineService:
                 "skew": round(skew, 4),
                 "kurtosis": round(kurt, 4),
                 "geom": round(geom, 4),
+                "harmonic": round(harm, 4),
                 "min": round(min(vals), 4),
                 "max": round(max(vals), 4),
             }

@@ -1,7 +1,7 @@
 # ADR-002: Hybrid Memory Retrieval Strategy
 
 **Status:** Accepted  
-**Date:** 2026-04 (original); updated 2026-12-29 with selection_ratio, avg_recency_score and score weights  
+**Date:** 2026-04 (original); updated 2026-12-31 with harmonic mean metrics  
 
 ## Context
 
@@ -16,10 +16,12 @@ Use a hybrid score (configurable weights on recency + Jaccard-like token overlap
 On every selection the engine emits a structured `hybrid_history_selection` log metric containing:
 
 - `selected_count`, `pool_size`, `avg_score`, `selection_ratio` (selected / pool), `avg_recency_score` (mean pure recency component of selected), `recency_weight`, `overlap_weight`
-- For both ages (days) and content lengths (chars): mean, median, std, IQR, MAD, CV, p10, p90, idr (p90 - p10), skew, kurtosis (excess), **geom** (geometric mean), min, max, range (max - min)
+- For both ages (days) and content lengths (chars): mean, median, std, IQR, MAD, CV, p10, p90, idr (p90 - p10), skew, kurtosis (excess), **geom** (geometric mean), **harmonic** (harmonic mean), min, max, range (max - min)
 - Alias `avg_content_chars` for mean content length (test compatibility)
 
 The geometric mean metrics (added 2026-12-28) provide a multiplicative central tendency for positive values (ages and lengths), less sensitive to extreme outliers than the arithmetic mean and complementary to the median. Computed via `statistics.geometric_mean` on positive values only; returns 0.0 if none positive. This helps operators understand typical scale when distributions are log-like.
+
+The harmonic mean metrics (added 2026-12-31) provide a rate-oriented central tendency (sensitive to smaller values). Useful when ages or lengths can be interpreted as rates or when emphasizing smaller observations. Computed via `statistics.harmonic_mean` on positive values only; returns 0.0 if none positive. Complements arithmetic and geometric means.
 
 Selection ratio and average recency score (added 2026-12-29) surface how aggressively the hybrid filter is pruning the pool and how much the selected set leans on recency vs. overlap.
 
@@ -32,4 +34,4 @@ Selection ratio and average recency score (added 2026-12-29) surface how aggress
 ## Follow-ups
 
 - Consider embedding-based overlap once a lightweight local model is available.
-- Persist geometric mean, selection ratio and recency diagnostics alongside other distribution metrics for longitudinal monitoring of history diversity and filter behaviour.
+- Persist geometric mean, harmonic mean, selection ratio and recency diagnostics alongside other distribution metrics for longitudinal monitoring of history diversity and filter behaviour.
