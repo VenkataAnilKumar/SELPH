@@ -2,7 +2,7 @@
 
 Restored production implementation of hybrid history retrieval with
 full observability metrics including geometric mean, harmonic mean,
-selection ratio, avg recency score, and configured score weights.
+mode, selection ratio, avg recency score, and configured score weights.
 """
 from __future__ import annotations
 
@@ -81,6 +81,16 @@ class TwinEngineService:
         return (m4 / (m2 ** 2)) - 3.0
 
     @staticmethod
+    def _safe_mode(vals: list[float]) -> float:
+        """Return the mode (most common value) or 0.0 if multimodal or empty."""
+        if not vals:
+            return 0.0
+        try:
+            return float(statistics.mode(vals))
+        except statistics.StatisticsError:
+            return 0.0
+
+    @staticmethod
     def _compute_selection_metrics(selected: list[Message]) -> dict[str, float]:
         """Compute robust statistics over the selected history set."""
         if not selected:
@@ -133,6 +143,8 @@ class TwinEngineService:
                 harm = statistics.harmonic_mean(positive_h) if positive_h else 0.0
             except (statistics.StatisticsError, ValueError):
                 harm = 0.0
+            # Mode (most common value)
+            mode_val = TwinEngineService._safe_mode(vals)
             return {
                 "mean": round(mean, 4),
                 "median": round(median, 4),
@@ -148,6 +160,7 @@ class TwinEngineService:
                 "kurtosis": round(kurt, 4),
                 "geom": round(geom, 4),
                 "harmonic": round(harm, 4),
+                "mode": round(mode_val, 4),
                 "min": round(min(vals), 4),
                 "max": round(max(vals), 4),
             }
